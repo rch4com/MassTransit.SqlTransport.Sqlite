@@ -10,11 +10,11 @@ using Microsoft.Extensions.Logging;
 
 namespace MassTransit.SqlTransport.Sqlite.Sample;
 
-// Message contracts
+// 메시지 계약 (Message contracts)
 public record OrderSubmitted(Guid OrderId, string CustomerName, decimal Total, DateTime SubmittedAt);
 public record OrderProcessed(Guid OrderId, DateTime ProcessedAt);
 
-// Consumer
+// 소비자 (Consumer)
 public class OrderSubmittedConsumer : IConsumer<OrderSubmitted>
 {
     private readonly ILogger<OrderSubmittedConsumer> _logger;
@@ -30,10 +30,10 @@ public class OrderSubmittedConsumer : IConsumer<OrderSubmitted>
         _logger.LogInformation("📦 Processing Order {OrderId} from {Customer} for {Total:C}", 
             order.OrderId, order.CustomerName, order.Total);
 
-        // Simulate some processing
+        // 처리 시뮬레이션
         await Task.Delay(500);
 
-        // Publish completion event
+        // 완료 이벤트 발행
         await context.Publish(new OrderProcessed(order.OrderId, DateTime.UtcNow));
         
         _logger.LogInformation("✅ Order {OrderId} processed successfully!", order.OrderId);
@@ -57,7 +57,7 @@ public class OrderProcessedConsumer : IConsumer<OrderProcessed>
     }
 }
 
-// Background service to send test messages
+// 테스트 메시지를 보내는 백그라운드 서비스
 public class OrderSubmitterService : BackgroundService
 {
     private readonly ILogger<OrderSubmitterService> _logger;
@@ -73,7 +73,7 @@ public class OrderSubmitterService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // Wait for the bus to start
+        // 버스 시작 대기
         await Task.Delay(1000, stoppingToken);
         
         _logger.LogInformation("========================================");
@@ -97,7 +97,7 @@ public class OrderSubmitterService : BackgroundService
             
             _logger.LogInformation("📤 Submitting Order {OrderId} for {Customer}...", order.OrderId, order.CustomerName);
             
-            // Store message in SQLite for persistence
+            // 영속성을 위해 SQLite에 메시지 저장
             await _messageStore.StoreMessageAsync(new StoredMessage
             {
                 QueueName = "order-submitted",
@@ -105,7 +105,7 @@ public class OrderSubmitterService : BackgroundService
                 Body = JsonSerializer.Serialize(order)
             });
 
-            // Publish via MassTransit
+            // MassTransit을 통해 발행
             await _bus.Publish(order, stoppingToken);
             
             await Task.Delay(1500, stoppingToken);
@@ -115,7 +115,7 @@ public class OrderSubmitterService : BackgroundService
         _logger.LogInformation("✨ All orders submitted! Waiting for processing...");
         _logger.LogInformation("Press Ctrl+C to exit.");
         
-        // Keep running to process messages
+        // 메시지 처리를 위해 실행 유지
         while (!stoppingToken.IsCancellationRequested)
         {
             await Task.Delay(1000, stoppingToken);
@@ -138,7 +138,7 @@ class Program
             })
             .ConfigureServices((context, services) =>
             {
-                // Configure SQLite message store
+                // SQLite 메시지 저장소 구성
                 var options = new SqliteTransportOptions 
                 { 
                     ConnectionString = "Data Source=sample_messages.db",
@@ -147,7 +147,7 @@ class Program
                 services.AddSingleton(options);
                 services.AddSingleton<ISqliteMessageStore, SqliteMessageStore>();
                 
-                // Configure MassTransit with InMemory transport
+                // InMemory 전송으로 MassTransit 구성
                 services.AddMassTransit(x =>
                 {
                     x.AddConsumer<OrderSubmittedConsumer>();
@@ -159,7 +159,7 @@ class Program
                     });
                 });
                 
-                // Add background services
+                // 백그라운드 서비스 추가
                 services.AddHostedService<SqliteInitializerService>();
                 services.AddHostedService<OrderSubmitterService>();
             })
@@ -169,7 +169,7 @@ class Program
     }
 }
 
-// Service to initialize SQLite store on startup
+// 시작 시 SQLite 저장소를 초기화하는 서비스
 public class SqliteInitializerService : IHostedService
 {
     private readonly ISqliteMessageStore _messageStore;

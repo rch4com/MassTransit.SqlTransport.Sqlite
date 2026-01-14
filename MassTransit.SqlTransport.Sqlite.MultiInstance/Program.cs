@@ -10,11 +10,11 @@ using Microsoft.Extensions.Logging;
 
 namespace MassTransit.SqlTransport.Sqlite.MultiInstance;
 
-// Shared message contracts
+// 공유 메시지 계약 (Shared message contracts)
 public record PingMessage(string InstanceId, int MessageNumber, DateTime SentAt);
 public record PongMessage(string OriginalInstanceId, string ResponderInstanceId, int MessageNumber, DateTime SentAt);
 
-// Ping Consumer - responds to Ping with Pong
+// Ping 소비자 - Ping에 대해 Pong으로 응답
 public class PingConsumer : IConsumer<PingMessage>
 {
     private readonly ILogger<PingConsumer> _logger;
@@ -32,14 +32,14 @@ public class PingConsumer : IConsumer<PingMessage>
         
         if (ping.InstanceId == _instanceId)
         {
-            // Ignore messages from self
+            // 자신의 메시지는 무시
             return;
         }
         
         _logger.LogInformation("🏓 [{Instance}] Received PING #{Num} from {Sender}", 
             _instanceId, ping.MessageNumber, ping.InstanceId);
 
-        // Respond with Pong
+        // Pong으로 응답
         await context.Publish(new PongMessage(
             ping.InstanceId,
             _instanceId,
@@ -49,7 +49,7 @@ public class PingConsumer : IConsumer<PingMessage>
     }
 }
 
-// Pong Consumer - receives Pong responses
+// Pong 소비자 - Pong 응답 수신
 public class PongConsumer : IConsumer<PongMessage>
 {
     private readonly ILogger<PongConsumer> _logger;
@@ -67,7 +67,7 @@ public class PongConsumer : IConsumer<PongMessage>
         
         if (pong.OriginalInstanceId != _instanceId)
         {
-            // This pong wasn't for us
+            // 우리를 위한 Pong이 아님
             return Task.CompletedTask;
         }
         
@@ -79,7 +79,7 @@ public class PongConsumer : IConsumer<PongMessage>
     }
 }
 
-// Service that sends periodic Ping messages
+// 주기적으로 Ping 메시지를 보내는 서비스
 public class PingSenderService : BackgroundService
 {
     private readonly ILogger<PingSenderService> _logger;
@@ -101,7 +101,7 @@ public class PingSenderService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await Task.Delay(2000, stoppingToken); // Wait for startup
+        await Task.Delay(2000, stoppingToken); // 시작 대기
         
         _logger.LogInformation("================================================");
         _logger.LogInformation("  Multi-Instance Sample - Instance: {Id}", _instanceId);
@@ -120,7 +120,7 @@ public class PingSenderService : BackgroundService
             
             _logger.LogInformation("📤 [{Instance}] Sending PING #{Num}...", _instanceId, messageNum);
             
-            // Store in SQLite for persistence
+            // 영속성을 위해 SQLite에 저장
             await _messageStore.StoreMessageAsync(new StoredMessage
             {
                 QueueName = "ping",
@@ -135,7 +135,7 @@ public class PingSenderService : BackgroundService
     }
 }
 
-// Simple class to hold instance info
+// 인스턴스 정보를 보관하는 간단한 클래스
 public class InstanceInfo
 {
     public string InstanceId { get; }
@@ -146,7 +146,7 @@ public class InstanceInfo
     }
 }
 
-// SQLite store initializer
+// SQLite 저장소 초기화기
 public class SqliteInitializerService : IHostedService
 {
     private readonly ISqliteMessageStore _messageStore;
@@ -179,10 +179,10 @@ class Program
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         
-        // Allow custom instance ID via args
+        // args를 통해 사용자 지정 인스턴스 ID 허용
         string? customInstanceId = args.Length > 0 ? args[0] : null;
         
-        // Use shared database file for multi-instance communication
+        // 다중 인스턴스 통신을 위해 공유 데이터베이스 파일 사용
         var dbPath = Path.Combine(
             Path.GetDirectoryName(typeof(Program).Assembly.Location) ?? ".",
             "..", "..", "..", "..", "shared_messages.db"
@@ -202,10 +202,10 @@ class Program
             })
             .ConfigureServices((context, services) =>
             {
-                // Register instance info
+                // 인스턴스 정보 등록
                 services.AddSingleton(new InstanceInfo(customInstanceId));
                 
-                // Configure SQLite message store with shared database
+                // 공유 데이터베이스로 SQLite 메시지 저장소 구성
                 var options = new SqliteTransportOptions 
                 { 
                     ConnectionString = $"Data Source={absoluteDbPath}",
@@ -214,7 +214,7 @@ class Program
                 services.AddSingleton(options);
                 services.AddSingleton<ISqliteMessageStore, SqliteMessageStore>();
                 
-                // Configure MassTransit
+                // MassTransit 구성
                 services.AddMassTransit(x =>
                 {
                     x.AddConsumer<PingConsumer>();
@@ -226,7 +226,7 @@ class Program
                     });
                 });
                 
-                // Background services
+                // 백그라운드 서비스
                 services.AddHostedService<SqliteInitializerService>();
                 services.AddHostedService<PingSenderService>();
             })

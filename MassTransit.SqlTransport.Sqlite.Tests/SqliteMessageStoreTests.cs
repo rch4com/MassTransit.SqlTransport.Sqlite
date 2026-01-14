@@ -26,7 +26,7 @@ namespace MassTransit.SqlTransport.Sqlite.Tests
         [Fact]
         public async Task StoreMessage_ShouldPersistMessage()
         {
-            // Arrange
+            // 준비 (Arrange)
             var message = new StoredMessage
             {
                 Id = Guid.NewGuid(),
@@ -36,10 +36,10 @@ namespace MassTransit.SqlTransport.Sqlite.Tests
                 CreatedAt = DateTime.UtcNow
             };
 
-            // Act
+            // 실행 (Act)
             var id = await _store.StoreMessageAsync(message);
 
-            // Assert
+            // 검증 (Assert)
             Assert.Equal(message.Id, id);
             var retrieved = await _store.GetMessageAsync(id);
             Assert.NotNull(retrieved);
@@ -50,7 +50,7 @@ namespace MassTransit.SqlTransport.Sqlite.Tests
         [Fact]
         public async Task GetPendingMessages_ShouldReturnPendingOnly()
         {
-            // Arrange
+            // 준비 (Arrange)
             var pending = new StoredMessage
             {
                 QueueName = "test-queue",
@@ -67,21 +67,21 @@ namespace MassTransit.SqlTransport.Sqlite.Tests
             };
 
             await _store.StoreMessageAsync(pending);
-            // Manually store a processed message via workaround
+            // 우회 방법을 통해 처리된 메시지를 수동으로 저장
             var procId = await _store.StoreMessageAsync(processed);
             await _store.MarkAsProcessedAsync(procId);
 
-            // Act
+            // 실행 (Act)
             var messages = await _store.GetPendingMessagesAsync("test-queue");
 
-            // Assert
+            // 검증 (Assert)
             Assert.Single(messages);
         }
 
         [Fact]
         public async Task MarkAsProcessed_ShouldUpdateStatus()
         {
-            // Arrange
+            // 준비 (Arrange)
             var message = new StoredMessage
             {
                 QueueName = "test-queue",
@@ -90,11 +90,11 @@ namespace MassTransit.SqlTransport.Sqlite.Tests
             };
             var id = await _store.StoreMessageAsync(message);
 
-            // Act
+            // 실행 (Act)
             await _store.MarkAsProcessedAsync(id);
             var retrieved = await _store.GetMessageAsync(id);
 
-            // Assert
+            // 검증 (Assert)
             Assert.NotNull(retrieved);
             Assert.Equal(MessageStatus.Processed, retrieved.Status);
             Assert.NotNull(retrieved.ProcessedAt);
@@ -103,7 +103,7 @@ namespace MassTransit.SqlTransport.Sqlite.Tests
         [Fact]
         public async Task MarkAsFailed_ShouldUpdateStatusAndError()
         {
-            // Arrange
+            // 준비 (Arrange)
             var message = new StoredMessage
             {
                 QueueName = "test-queue",
@@ -113,11 +113,11 @@ namespace MassTransit.SqlTransport.Sqlite.Tests
             var id = await _store.StoreMessageAsync(message);
             var errorMessage = "Test error";
 
-            // Act
+            // 실행 (Act)
             await _store.MarkAsFailedAsync(id, errorMessage);
             var retrieved = await _store.GetMessageAsync(id);
 
-            // Assert
+            // 검증 (Assert)
             Assert.NotNull(retrieved);
             Assert.Equal(MessageStatus.Failed, retrieved.Status);
             Assert.Equal(errorMessage, retrieved.Error);

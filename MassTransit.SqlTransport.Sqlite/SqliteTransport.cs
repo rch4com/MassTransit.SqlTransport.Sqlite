@@ -11,13 +11,13 @@ using MassTransit;
 namespace MassTransit.SqlTransport.Sqlite
 {
     /// <summary>
-    /// Extension methods to configure MassTransit with SQLite-based message persistence.
-    /// This uses the InMemory transport with SQLite for message persistence/outbox pattern.
+    /// SQLite 기반 메시지 영속성을 사용하여 MassTransit을 구성하기 위한 확장 메서드입니다.
+    /// 메시지 영속성/Outbox 패턴을 위해 SQLite가 포함된 InMemory 전송을 사용합니다.
     /// </summary>
     public static class SqliteTransportExtensions
     {
         /// <summary>
-        /// Configures MassTransit to use SQLite for message persistence with InMemory transport.
+        /// InMemory 전송과 함께 메시지 영속성을 위해 SQLite를 사용하도록 MassTransit을 구성합니다.
         /// </summary>
         public static void UsingSqliteTransport(this IServiceCollection services, string connectionString, Action<SqliteTransportOptions>? configure = null)
         {
@@ -37,7 +37,7 @@ namespace MassTransit.SqlTransport.Sqlite
         }
 
         /// <summary>
-        /// Configures MassTransit with SQLite persistence using a custom bus configuration.
+        /// 사용자 지정 버스 구성을 사용하여 SQLite 영속성과 함께 MassTransit을 구성합니다.
         /// </summary>
         public static void UsingSqliteTransport(this IServiceCollection services, string connectionString, Action<IBusRegistrationConfigurator> configureBus, Action<SqliteTransportOptions>? configureOptions = null)
         {
