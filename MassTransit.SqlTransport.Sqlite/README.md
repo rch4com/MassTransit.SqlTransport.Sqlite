@@ -241,4 +241,9 @@ VACUUM;
 
 ## 📞 지원
 
-문제가 발생하거나 질문이 있으시면 [GitHub Issues](https://github.com/yourusername/MassTransit.SqlTransport.Sqlite/issues)에 등록해 주세요.
+문제가 발생하거나 질문이 있으시면 [GitHub Issues](https://github.com/rch4com/MassTransit.SqlTransport.Sqlite/issues)에 등록해 주세요.
+
+---
+
+[English Version](./README_EN.md)
+
