@@ -1,9 +1,7 @@
 ﻿using System;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using MassTransit;
-using MassTransit.SqlTransport.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -62,19 +60,17 @@ public class OrderSubmitterService : BackgroundService
 {
     private readonly ILogger<OrderSubmitterService> _logger;
     private readonly IBus _bus;
-    private readonly ISqliteMessageStore _messageStore;
 
-    public OrderSubmitterService(ILogger<OrderSubmitterService> logger, IBus bus, ISqliteMessageStore messageStore)
+    public OrderSubmitterService(ILogger<OrderSubmitterService> logger, IBus bus)
     {
         _logger = logger;
         _bus = bus;
-        _messageStore = messageStore;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // 버스 시작 대기
-        await Task.Delay(1000, stoppingToken);
+        await Task.Delay(2000, stoppingToken);
         
         _logger.LogInformation("========================================");
         _logger.LogInformation("  MassTransit.SqlTransport.Sqlite Sample");
@@ -97,15 +93,7 @@ public class OrderSubmitterService : BackgroundService
             
             _logger.LogInformation("📤 Submitting Order {OrderId} for {Customer}...", order.OrderId, order.CustomerName);
             
-            // 영속성을 위해 SQLite에 메시지 저장
-            await _messageStore.StoreMessageAsync(new StoredMessage
-            {
-                QueueName = "order-submitted",
-                MessageType = nameof(OrderSubmitted),
-                Body = JsonSerializer.Serialize(order)
-            });
-
-            // MassTransit을 통해 발행
+            // MassTransit SQLite Transport를 통해 발행 (자동 영속성)
             await _bus.Publish(order, stoppingToken);
             
             await Task.Delay(1500, stoppingToken);
@@ -138,55 +126,26 @@ class Program
             })
             .ConfigureServices((context, services) =>
             {
-                // SQLite 메시지 저장소 구성
-                var options = new SqliteTransportOptions 
-                { 
-                    ConnectionString = "Data Source=sample_messages.db",
-                    PollingInterval = TimeSpan.FromMilliseconds(100)
-                };
-                services.AddSingleton(options);
-                services.AddSingleton<ISqliteMessageStore, SqliteMessageStore>();
-                
-                // InMemory 전송으로 MassTransit 구성
+                // SQLite 트랜스포트로 MassTransit 구성
                 services.AddMassTransit(x =>
                 {
                     x.AddConsumer<OrderSubmittedConsumer>();
                     x.AddConsumer<OrderProcessedConsumer>();
                     
-                    x.UsingInMemory((context, cfg) =>
+                    x.UsingSqlite("Data Source=sample_messages.db", (context, cfg) =>
                     {
                         cfg.ConfigureEndpoints(context);
                     });
                 });
                 
+                // 데이터베이스 자동 초기화
+                services.AddSqliteMigrationHostedService(create: true, delete: false);
+                
                 // 백그라운드 서비스 추가
-                services.AddHostedService<SqliteInitializerService>();
                 services.AddHostedService<OrderSubmitterService>();
             })
             .Build();
 
         await host.RunAsync();
     }
-}
-
-// 시작 시 SQLite 저장소를 초기화하는 서비스
-public class SqliteInitializerService : IHostedService
-{
-    private readonly ISqliteMessageStore _messageStore;
-    private readonly ILogger<SqliteInitializerService> _logger;
-
-    public SqliteInitializerService(ISqliteMessageStore messageStore, ILogger<SqliteInitializerService> logger)
-    {
-        _messageStore = messageStore;
-        _logger = logger;
-    }
-
-    public async Task StartAsync(CancellationToken cancellationToken)
-    {
-        _logger.LogInformation("🔧 Initializing SQLite message store...");
-        await _messageStore.InitializeAsync();
-        _logger.LogInformation("✅ SQLite message store initialized!");
-    }
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

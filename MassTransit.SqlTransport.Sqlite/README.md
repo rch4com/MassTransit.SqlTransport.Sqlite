@@ -1,98 +1,244 @@
 # MassTransit.SqlTransport.Sqlite
 
-MassTransit을 위한 SQLite 기반 메시지 저장소 구현체로, Dapper와 Microsoft.Data.Sqlite를 사용하여 메시지 영속성을 제공합니다.
+SQLite 기반 MassTransit 메시지 트랜스포트 구현입니다. MassTransit의 SQL Server 트랜스포트와 동일한 패턴을 따르며, 경량 임베디드 데이터베이스로 메시지를 영속화합니다.
 
-## 기능
+## ✨ 주요 기능
 
-- **SQLite 영속성**: 로컬 SQLite 데이터베이스 파일에 메시지를 저장합니다.
-- **경량화**: 고성능 데이터 액세스를 위해 Dapper를 사용합니다.
-- **메시지 상태 관리**: 메시지 상태(`Pending`, `Processing`, `Processed`, `Failed`)를 추적합니다.
-- **확장성**: `IServiceCollection` 및 MassTransit과 쉽게 통합할 수 있는 확장 메서드를 제공합니다.
+- 🗄️ **SQLite 기반 메시지 저장소** - Write-Ahead Logging (WAL) 모드로 동시성 최적화
+- 🔄 **완전한 MassTransit 통합** - Send, Publish, Receive 등 모든 메시지 패턴 지원
+- 📊 **토픽 및 큐 관리** - 토픽, 큐, 구독 완벽 지원
+- ⏱️ **스케줄링 지원** - 지연 전송 및 예약 메시지
+- 🔒 **트랜잭션 지원** - ACID 보장 및 재시도 정책
+- 🚀 **자동 마이그레이션** - 데이터베이스 스키마 자동 생성
+- 📦 **멀티 타겟팅** - .NET 8.0, 9.0, 10.0 지원
 
-## 설치
+## 📥 설치
 
-솔루션에 `MassTransit.SqlTransport.Sqlite` 프로젝트 참조를 추가하세요.
-
-종속성:
-- `MassTransit`
-- `Microsoft.Data.Sqlite`
-- `Dapper`
-- `Microsoft.Extensions.DependencyInjection`
-
-## 사용법
-
-### 1. 등록 (Registration)
-
-`UsingSqliteTransport` 확장 메서드를 사용하여 의존성 주입 컨테이너에 SQLite 전송을 등록할 수 있습니다:
-
-```csharp
-using MassTransit.SqlTransport.Sqlite;
-
-var builder = Host.CreateApplicationBuilder(args);
-
-// SQLite 저장소 지원과 함께 MassTransit 등록
-builder.Services.UsingSqliteTransport("Data Source=messages.db", options =>
-{
-    options.PollingInterval = TimeSpan.FromMilliseconds(100);
-});
-
-// 또는 MassTransit 버스를 수동으로 구성해야 하는 경우:
-builder.Services.UsingSqliteTransport("Data Source=messages.db", busConfig =>
-{
-    busConfig.AddConsumer<MyConsumer>();
-    busConfig.UsingInMemory((ctx, cfg) => cfg.ConfigureEndpoints(ctx));
-});
+```bash
+dotnet add package MassTransit.SqlTransport.Sqlite
 ```
 
-### 2. 메시지 저장 (Storing Messages)
+## 🚀 빠른 시작
 
-`ISqliteMessageStore`를 주입받아 수동으로 메시지를 저장할 수 있습니다 (예: Outbox 패턴 또는 감사 로그):
+### 1. 기본 설정
 
 ```csharp
-public class MessageSender
-{
-    private readonly ISqliteMessageStore _store;
+using MassTransit;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
-    public MessageSender(ISqliteMessageStore store)
+var host = Host.CreateDefaultBuilder(args)
+    .ConfigureServices((context, services) =>
     {
-        _store = store;
-    }
-
-    public async Task SaveMessage(MyMessage message)
-    {
-        await _store.StoreMessageAsync(new StoredMessage
+        services.AddMassTransit(x =>
         {
-            QueueName = "my-queue",
-            MessageType = nameof(MyMessage),
-            Body = JsonSerializer.Serialize(message)
+            x.AddConsumer<OrderConsumer>();
+            
+            // SQLite 트랜스포트 사용
+            x.UsingSqlite("Data Source=masstransit.db", (context, cfg) =>
+            {
+                cfg.ConfigureEndpoints(context);
+            });
         });
+        
+        // 데이터베이스 자동 생성
+        services.AddSqliteMigrationHostedService(create: true, delete: false);
+    })
+    .Build();
+
+await host.RunAsync();
+```
+
+### 2. 메시지 정의
+
+```csharp
+public record OrderSubmitted(Guid OrderId, string CustomerName, decimal Total);
+```
+
+### 3. 컨슈머 작성
+
+```csharp
+public class OrderConsumer : IConsumer<OrderSubmitted>
+{
+    public async Task Consume(ConsumeContext<OrderSubmitted> context)
+    {
+        var order = context.Message;
+        Console.WriteLine($"Processing order {order.OrderId} for {order.CustomerName}");
+        
+        // 비즈니스 로직 처리
+        await Task.Delay(100);
+        
+        // 다른 메시지 발행
+        await context.Publish(new OrderProcessed(order.OrderId));
     }
 }
 ```
 
-### 3. 메시지 조회 (Retrieving Messages)
-
-처리를 위해 대기 중인(Pending) 메시지를 조회할 수 있습니다:
+### 4. 메시지 발행
 
 ```csharp
-var messages = await _store.GetPendingMessagesAsync("my-queue");
-
-foreach (var msg in messages)
+public class OrderService
 {
-    // 메시지 처리 로직...
-    await _store.MarkAsProcessedAsync(msg.Id);
+    private readonly IBus _bus;
+    
+    public OrderService(IBus bus)
+    {
+        _bus = bus;
+    }
+    
+    public async Task SubmitOrder(OrderSubmitted order)
+    {
+        // 메시지 발행 - SQLite에 자동 저장
+        await _bus.Publish(order);
+    }
 }
 ```
 
-## 스키마 (Schema)
+## 🔧 고급 설정
 
-이 라이브러리는 다음과 같은 구조의 `Messages` 테이블을 자동으로 생성합니다:
+### 연결 문자열 옵션
 
-- `Id` (기본 키)
-- `QueueName`
-- `MessageType`
-- `Body` (메시지 본문)
-- `Headers`
-- `Status` (Pending, Processed 등)
-- `CreatedAt`, `ScheduledAt`, `ProcessedAt`
-- `Error`
+```csharp
+x.UsingSqlite("Data Source=messages.db;Cache=Shared;Mode=ReadWriteCreate", (context, cfg) =>
+{
+    // 추가 구성
+    cfg.PrefetchCount = 100;
+    cfg.ConcurrentMessageLimit = 10;
+    
+    cfg.ConfigureEndpoints(context);
+});
+```
+
+### 마이그레이션 옵션
+
+```csharp
+services.AddSqliteMigrationHostedService(options =>
+{
+    options.CreateDatabase = true;      // 데이터베이스 생성
+    options.CreateSchema = true;        // 스키마 생성
+    options.CreateInfrastructure = true; // 테이블/인덱스 생성
+    options.DeleteDatabase = false;     // 기존 DB 삭제 (주의!)
+});
+```
+
+## 📁 데이터베이스 스키마
+
+SQLite 트랜스포트는 다음 테이블을 자동으로 생성합니다:
+
+- **`transport_queue`** - 큐 정의
+- **`transport_topic`** - 토픽 정의
+- **`transport_topic_subscription`** - 토픽 간 구독
+- **`transport_queue_subscription`** - 토픽→큐 구독
+- **`transport_message`** - 메시지 저장소
+- **`transport_scheduled_message`** - 예약 메시지
+
+## 🎯 사용 시나리오
+
+### 1. 개발 및 테스트
+- 외부 메시지 브로커 없이 로컬 개발
+- 통합 테스트에서 메시지 플로우 검증
+- CI/CD 파이프라인에서 격리된 테스트 환경
+
+### 2. 경량 애플리케이션
+- 단일 인스턴스 애플리케이션
+- 임베디드 시스템
+- 간단한 백그라운드 작업 처리
+
+### 3. 오프라인 우선 애플리케이션
+- 네트워크 없이 동작하는 데스크톱 앱
+- 동기화 전까지 로컬 메시지 큐잉
+
+## 📊 성능 특성
+
+- **WAL 모드**: 동시성 향상 (읽기와 쓰기 동시 가능)
+- **공유 캐시**: 다중 연결 성능 개선
+- **재시도 정책**: SQLite busy/locked 오류 자동 재시도
+- **인덱싱**: 우선순위 및 파티션 키 기반 최적화
+
+## 📝 예제
+
+전체 예제는 [Sample 프로젝트](./MassTransit.SqlTransport.Sqlite.Sample)를 참조하세요:
+
+```bash
+cd MassTransit.SqlTransport.Sqlite.Sample
+dotnet run
+```
+
+## 🔄 SQL Server 트랜스포트와 비교
+
+| 기능 | SQLite | SQL Server |
+|------|--------|------------|
+| 설치 | ⭐ 불필요 (임베디드) | 별도 서버 필요 |
+| 성능 | ⭐ 로컬 I/O | 네트워크 오버헤드 |
+| 확장성 | 단일 프로세스 | ⭐ 멀티 인스턴스 |
+| 동시성 | 제한적 (WAL 모드) | ⭐ 높음 |
+| 운영 | ⭐ 간단 | 관리 필요 |
+| 사용 사례 | 개발/테스트/경량 앱 | 프로덕션/고가용성 |
+
+## 🏗️ 아키텍처
+
+```
+MassTransit.SqlTransport.Sqlite
+├── Configuration/               # 확장 메서드 및 구성
+│   ├── ISqliteSqlHostConfigurator.cs
+│   ├── SqliteBusFactoryConfiguratorExtensions.cs
+│   ├── SqliteDbTransportConfigurationExtensions.cs
+│   └── SqliteHostConfigurationExtensions.cs
+└── SqlTransport/Sqlite/        # 핵심 구현
+    ├── ISqliteSqlTransportConnection.cs
+    ├── SqliteSqlTransportConnection.cs
+    ├── SqliteSqlHostConfigurator.cs
+    ├── SqliteSqlHostSettings.cs
+    ├── SqliteConnectionContextFactory.cs
+    ├── SqliteDbConnectionContext.cs
+    ├── SqliteClientContext.cs
+    ├── SqliteDatabaseMigrator.cs
+    └── SqliteSqlTransportOptionsExtensions.cs
+```
+
+## 🤝 기여
+
+기여를 환영합니다! 이슈를 열거나 Pull Request를 제출해 주세요.
+
+## 📄 라이선스
+
+이 프로젝트는 [Apache License 2.0](LICENSE)에 따라 라이선스가 부여됩니다.
+
+## 🔗 관련 링크
+
+- [MassTransit 공식 문서](https://masstransit.io/)
+- [MassTransit SQL Transport](https://masstransit.io/documentation/transports/sql)
+- [SQLite 공식 사이트](https://www.sqlite.org/)
+
+## 💡 팁
+
+### WAL 모드 확인
+```sql
+PRAGMA journal_mode;  -- 결과: wal
+```
+
+### 메시지 모니터링
+```sql
+SELECT queue_id, COUNT(*) as message_count, 
+       MIN(enqueue_time) as oldest_message
+FROM transport_message
+WHERE consumer_id IS NULL
+GROUP BY queue_id;
+```
+
+### 데이터베이스 최적화
+```sql
+PRAGMA optimize;
+VACUUM;
+```
+
+## ⚠️ 주의사항
+
+1. **프로덕션 사용**: 단일 인스턴스 애플리케이션에만 권장
+2. **동시성**: 멀티 프로세스 접근 시 WAL 모드로도 제한적
+3. **파일 시스템**: 네트워크 드라이브에서 SQLite 사용 주의
+4. **백업**: 정기적으로 데이터베이스 파일 백업
+
+## 📞 지원
+
+문제가 발생하거나 질문이 있으시면 [GitHub Issues](https://github.com/yourusername/MassTransit.SqlTransport.Sqlite/issues)에 등록해 주세요.

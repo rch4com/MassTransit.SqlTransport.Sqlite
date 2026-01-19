@@ -2,8 +2,15 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>MassTransit</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <PackageId>MassTransit.SqlTransport.Sqlite</PackageId>
+    <Title>MassTransit.SqlTransport.SQLite</Title>
+    <Description>MassTransit SQLite Transport</Description>
   </PropertyGroup>
 
   <ItemGroup>
@@ -11,6 +18,8 @@
     <PackageReference Include="MassTransit" Version="8.5.7" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.2" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.2" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
   </ItemGroup>
 
 </Project>
+
