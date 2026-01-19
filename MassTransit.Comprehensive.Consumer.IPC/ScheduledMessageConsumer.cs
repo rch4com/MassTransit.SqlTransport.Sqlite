@@ -7,7 +7,7 @@ namespace MassTransit.Comprehensive.Consumer.IPC;
 /// <summary>
 /// ScheduledMessage를 소비하고 로그 DB에 저장하는 IPC Consumer
 /// </summary>
-public class ScheduledMessageConsumer : IConsumer<ScheduledMessage>
+public class ScheduledMessageConsumer : IConsumer<ScheduledContractMessage>
 {
     private readonly ILogger<ScheduledMessageConsumer> _logger;
 
@@ -16,7 +16,7 @@ public class ScheduledMessageConsumer : IConsumer<ScheduledMessage>
         _logger = logger;
     }
 
-    public async Task Consume(ConsumeContext<ScheduledMessage> context)
+    public async Task Consume(ConsumeContext<ScheduledContractMessage> context)
     {
         var message = context.Message;
         
@@ -36,7 +36,7 @@ public class ScheduledMessageConsumer : IConsumer<ScheduledMessage>
     /// <summary>
     /// 메시지를 로그 데이터베이스에 저장합니다
     /// </summary>
-    private async Task SaveToLogsDatabase(ScheduledMessage message)
+    private async Task SaveToLogsDatabase(ScheduledContractMessage message)
     {
         var connectionString = DatabaseSetup.GetLogsConnectionString();
         

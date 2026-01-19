@@ -1,5 +1,5 @@
 ﻿using Hangfire;
-using Hangfire.Storage.SQLite;
+using Hangfire.SQLite;
 using MassTransit;
 using MassTransit.Comprehensive.Publisher;
 using Microsoft.Extensions.DependencyInjection;

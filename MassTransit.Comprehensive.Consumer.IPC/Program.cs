@@ -2,6 +2,7 @@
 using MassTransit.Comprehensive.Consumer.IPC;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using MassTransit.SqlTransport.Sqlite;
 
 Console.WriteLine("=== MassTransit Consumer [IPC] (멀티 프로세스) ===\n");
 
@@ -19,7 +20,7 @@ builder.ConfigureServices((context, services) =>
         // Consumer 등록
         x.AddConsumer<ScheduledMessageConsumer>();
 
-        x.UsingSqlServer((ctx, cfg) =>
+        x.UsingSqlite((ctx, cfg) =>
         {
             // Publisher와 같은 SQLite DB 파일 사용
             cfg.Host(DatabaseSetup.GetMassTransitConnectionString());

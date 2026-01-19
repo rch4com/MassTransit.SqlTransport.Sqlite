@@ -3,7 +3,7 @@ namespace MassTransit.Comprehensive.Contracts;
 /// <summary>
 /// 스케줄러가 1분마다 발행하는 메시지
 /// </summary>
-public record ScheduledMessage
+public record ScheduledContractMessage
 {
     /// <summary>
     /// 메시지 ID

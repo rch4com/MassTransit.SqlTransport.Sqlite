@@ -22,7 +22,7 @@ public class MessagePublisherJob
     /// </summary>
     public async Task PublishToIpcChannel()
     {
-        var message = new ScheduledMessage
+        var message = new ScheduledContractMessage
         {
             MessageId = Guid.NewGuid(),
             Timestamp = DateTime.Now,
@@ -43,7 +43,7 @@ public class MessagePublisherJob
     /// </summary>
     public async Task PublishToNetworkChannel()
     {
-        var message = new ScheduledMessage
+        var message = new ScheduledContractMessage
         {
             MessageId = Guid.NewGuid(),
             Timestamp = DateTime.Now,

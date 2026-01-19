@@ -1,5 +1,6 @@
 ﻿using MassTransit;
 using MassTransit.Comprehensive.Consumer.Network;
+using MassTransit.SqlTransport.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -19,7 +20,7 @@ builder.ConfigureServices((context, services) =>
         // Consumer 등록
         x.AddConsumer<ScheduledMessageConsumer>();
 
-        x.UsingSqlServer((ctx, cfg) =>
+        x.UsingSqlite((ctx, cfg) =>
         {
             // Publisher와 같은 SQLite DB 파일 사용
             cfg.Host(DatabaseSetup.GetMassTransitConnectionString());

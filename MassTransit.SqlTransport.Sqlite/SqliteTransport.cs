@@ -19,7 +19,7 @@ namespace MassTransit.SqlTransport.Sqlite
         /// <summary>
         /// InMemory 전송과 함께 메시지 영속성을 위해 SQLite를 사용하도록 MassTransit을 구성합니다.
         /// </summary>
-        public static void UsingSqliteTransport(this IServiceCollection services, string connectionString, Action<SqliteTransportOptions>? configure = null)
+        public static void UsingSqlite(this IServiceCollection services, string connectionString, Action<SqliteTransportOptions>? configure = null)
         {
             var options = new SqliteTransportOptions { ConnectionString = connectionString };
             configure?.Invoke(options);
@@ -39,7 +39,7 @@ namespace MassTransit.SqlTransport.Sqlite
         /// <summary>
         /// 사용자 지정 버스 구성을 사용하여 SQLite 영속성과 함께 MassTransit을 구성합니다.
         /// </summary>
-        public static void UsingSqliteTransport(this IServiceCollection services, string connectionString, Action<IBusRegistrationConfigurator> configureBus, Action<SqliteTransportOptions>? configureOptions = null)
+        public static void UsingSqlite(this IServiceCollection services, string connectionString, Action<IBusRegistrationConfigurator> configureBus, Action<SqliteTransportOptions>? configureOptions = null)
         {
             var options = new SqliteTransportOptions { ConnectionString = connectionString };
             configureOptions?.Invoke(options);
