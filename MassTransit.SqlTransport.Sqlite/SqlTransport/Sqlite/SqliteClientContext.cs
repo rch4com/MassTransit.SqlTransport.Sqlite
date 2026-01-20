@@ -13,6 +13,10 @@ namespace MassTransit.SqlTransport.Sqlite
     using Topology;
 
 
+    /// <summary>
+    /// System.Data.Sqlite 기반 전송 계층에서 큐와 메시지를 다루는 클라이언트 컨텍스트입니다.
+    /// Message와 MessageDelivery 테이블을 분리하여 SQL Server 구조와 동일하게 동작합니다.
+    /// </summary>
     public class SqliteClientContext :
         SqlClientContext
     {
@@ -26,47 +30,70 @@ namespace MassTransit.SqlTransport.Sqlite
             _consumerId = NewId.NextGuid();
         }
 
+        /// <summary>
+        /// 큐를 생성하고 식별자를 반환합니다. 이미 존재하면 기존 큐 ID를 조회합니다.
+        /// SQL Server와 동일하게 Normal, Error, DeadLetter 3개의 큐를 생성합니다.
+        /// </summary>
         public override async Task<long> CreateQueue(Queue queue)
         {
-            var sql = $@"
-                INSERT OR IGNORE INTO {_context.Schema}_queue (name, auto_delete_on_idle_seconds, max_delivery_count, created, updated)
-                VALUES (@queueName, @autoDelete, @maxDeliveryCount, @now, @now);
-                
-                SELECT id FROM {_context.Schema}_queue WHERE name = @queueName;
-            ";
+            var now = DateTime.UtcNow;
 
-            var result = await Execute<long>(sql, new
+            // SQL Server처럼 3개 타입의 큐를 모두 생성 (Normal=1, Error=2, DeadLetter=3)
+            await ExecuteNonQuery($@"
+                INSERT OR IGNORE INTO {_context.Schema}_queue (name, type, auto_delete_on_idle_seconds, max_delivery_count, created, updated)
+                VALUES (@queueName, 1, @autoDelete, @maxDeliveryCount, @now, @now);
+                INSERT OR IGNORE INTO {_context.Schema}_queue (name, type, auto_delete_on_idle_seconds, max_delivery_count, created, updated)
+                VALUES (@queueName, 2, @autoDelete, @maxDeliveryCount, @now, @now);
+                INSERT OR IGNORE INTO {_context.Schema}_queue (name, type, auto_delete_on_idle_seconds, max_delivery_count, created, updated)
+                VALUES (@queueName, 3, @autoDelete, @maxDeliveryCount, @now, @now);
+            ", new
             {
                 queueName = queue.QueueName,
                 autoDelete = (int?)queue.AutoDeleteOnIdle?.TotalSeconds,
-                maxDeliveryCount = queue.MaxDeliveryCount,
-                now = DateTime.UtcNow
+                maxDeliveryCount = queue.MaxDeliveryCount ?? 10,
+                now
+            });
+
+            var result = await Execute<long>($"SELECT id FROM {_context.Schema}_queue WHERE name = @queueName AND type = 1;", new
+            {
+                queueName = queue.QueueName
             });
 
             return result ?? throw new SqlTopologyException("Create queue failed");
         }
 
+        /// <summary>
+        /// 토픽을 생성하고 식별자를 반환합니다.
+        /// </summary>
         public override async Task<long> CreateTopic(Topic topic)
         {
-            var sql = $@"
+            var now = DateTime.UtcNow;
+
+            await ExecuteNonQuery($@"
                 INSERT OR IGNORE INTO {_context.Schema}_topic (name, created, updated)
                 VALUES (@topicName, @now, @now);
-                
-                SELECT id FROM {_context.Schema}_topic WHERE name = @topicName;
-            ";
-
-            var result = await Execute<long>(sql, new 
-            { 
+            ", new
+            {
                 topicName = topic.TopicName,
-                now = DateTime.UtcNow
+                now
+            });
+
+            var result = await Execute<long>($"SELECT id FROM {_context.Schema}_topic WHERE name = @topicName;", new
+            {
+                topicName = topic.TopicName
             });
 
             return result ?? throw new SqlTopologyException("Create topic failed");
         }
 
+        /// <summary>
+        /// 토픽 간 구독을 생성하고 구독 식별자를 반환합니다.
+        /// </summary>
         public override async Task<long> CreateTopicSubscription(TopicToTopicSubscription subscription)
         {
-            var sql = $@"
+            var now = DateTime.UtcNow;
+
+            await ExecuteNonQuery($@"
                 INSERT OR IGNORE INTO {_context.Schema}_topic_subscription 
                     (source_topic_id, destination_topic_id, subscription_type, routing_key, filter, created, updated)
                 SELECT 
@@ -79,28 +106,37 @@ namespace MassTransit.SqlTransport.Sqlite
                     @now
                 FROM {_context.Schema}_topic st, {_context.Schema}_topic dt
                 WHERE st.name = @sourceTopicName AND dt.name = @destTopicName;
-                
-                SELECT id FROM {_context.Schema}_topic_subscription 
-                WHERE source_topic_id = (SELECT id FROM {_context.Schema}_topic WHERE name = @sourceTopicName)
-                  AND destination_topic_id = (SELECT id FROM {_context.Schema}_topic WHERE name = @destTopicName);
-            ";
-
-            var result = await Execute<long>(sql, new
+            ", new
             {
                 sourceTopicName = subscription.Source.TopicName,
                 destTopicName = subscription.Destination.TopicName,
                 subscriptionType = (int)subscription.SubscriptionType,
                 routingKey = subscription.RoutingKey ?? "",
                 filter = "{}",
-                now = DateTime.UtcNow
+                now
+            });
+
+            var result = await Execute<long>($@"
+                SELECT id FROM {_context.Schema}_topic_subscription 
+                WHERE source_topic_id = (SELECT id FROM {_context.Schema}_topic WHERE name = @sourceTopicName)
+                  AND destination_topic_id = (SELECT id FROM {_context.Schema}_topic WHERE name = @destTopicName);
+            ", new
+            {
+                sourceTopicName = subscription.Source.TopicName,
+                destTopicName = subscription.Destination.TopicName
             });
 
             return result ?? throw new SqlTopologyException("Create topic subscription failed");
         }
 
+        /// <summary>
+        /// 토픽에서 큐로의 구독을 생성하고 구독 식별자를 반환합니다.
+        /// </summary>
         public override async Task<long> CreateQueueSubscription(TopicToQueueSubscription subscription)
         {
-            var sql = $@"
+            var now = DateTime.UtcNow;
+
+            await ExecuteNonQuery($@"
                 INSERT OR IGNORE INTO {_context.Schema}_queue_subscription 
                     (source_topic_id, destination_queue_id, subscription_type, routing_key, filter, created, updated)
                 SELECT 
@@ -112,71 +148,186 @@ namespace MassTransit.SqlTransport.Sqlite
                     @now,
                     @now
                 FROM {_context.Schema}_topic t, {_context.Schema}_queue q
-                WHERE t.name = @sourceTopicName AND q.name = @destQueueName;
-                
-                SELECT id FROM {_context.Schema}_queue_subscription 
-                WHERE source_topic_id = (SELECT id FROM {_context.Schema}_topic WHERE name = @sourceTopicName)
-                  AND destination_queue_id = (SELECT id FROM {_context.Schema}_queue WHERE name = @destQueueName);
-            ";
-
-            var result = await Execute<long>(sql, new
+                WHERE t.name = @sourceTopicName AND q.name = @destQueueName AND q.type = 1;
+            ", new
             {
                 sourceTopicName = subscription.Source.TopicName,
                 destQueueName = subscription.Destination.QueueName,
                 subscriptionType = (int)subscription.SubscriptionType,
                 routingKey = subscription.RoutingKey ?? "",
                 filter = "{}",
-                now = DateTime.UtcNow
+                now
+            });
+
+            var result = await Execute<long>($@"
+                SELECT id FROM {_context.Schema}_queue_subscription 
+                WHERE source_topic_id = (SELECT id FROM {_context.Schema}_topic WHERE name = @sourceTopicName)
+                  AND destination_queue_id = (SELECT id FROM {_context.Schema}_queue WHERE name = @destQueueName AND type = 1);
+            ", new
+            {
+                sourceTopicName = subscription.Source.TopicName,
+                destQueueName = subscription.Destination.QueueName
             });
 
             return result ?? throw new SqlTopologyException("Create queue subscription failed");
         }
 
+        /// <summary>
+        /// 지정 큐의 메시지를 모두 삭제하고 삭제된 개수를 반환합니다.
+        /// </summary>
         public override async Task<long> PurgeQueue(string queueName, CancellationToken cancellationToken)
         {
+            // MessageDelivery 삭제 (CASCADE로 고아 Message도 정리됨)
             var sql = $@"
-                DELETE FROM {_context.Schema}_message 
-                WHERE queue_id = (SELECT id FROM {_context.Schema}_queue WHERE name = @queueName);
-                
-                SELECT CHANGES();
+                DELETE FROM {_context.Schema}_message_delivery 
+                WHERE queue_id = (SELECT id FROM {_context.Schema}_queue WHERE name = @queueName AND type = 1);
+                SELECT changes();
             ";
 
-            return await ExecuteScalar(sql, new { queueName }, 0L);
+            var deleted = await Execute<long>(sql, new { queueName });
+
+            return deleted ?? 0;
         }
 
+        /// <summary>
+        /// 최대 재전송 횟수를 초과한 메시지를 삭제하고 삭제 수를 반환합니다.
+        /// </summary>
+        public override async Task<int?> DeadLetterQueue(string queueName, int messageCount)
+        {
+            // SQLite는 DELETE...LIMIT를 지원하지 않으므로 rowid 서브쿼리 사용
+            var sql = $@"
+                DELETE FROM {_context.Schema}_message_delivery
+                WHERE rowid IN (
+                    SELECT rowid FROM {_context.Schema}_message_delivery
+                    WHERE queue_id = (SELECT id FROM {_context.Schema}_queue WHERE name = @queueName AND type = 1)
+                      AND delivery_count >= max_delivery_count
+                    ORDER BY priority, enqueue_time, message_delivery_id
+                    LIMIT @messageCount
+                );
+                SELECT changes();
+            ";
+
+            var deleted = await Execute<long>(sql, new { queueName, messageCount });
+
+            return (int?)(deleted ?? 0);
+        }
+
+        /// <summary>
+        /// 큐에서 메시지를 잠금하고 가져옵니다.
+        /// </summary>
         public override async Task<IEnumerable<SqlTransportMessage>> ReceiveMessages(string queueName, SqlReceiveMode mode, int messageLimit,
             int concurrentLimit, TimeSpan lockDuration)
         {
-            var sql = $@"
-                UPDATE {_context.Schema}_message
+            var now = DateTime.UtcNow;
+
+            // 만료된 잠금 해제
+            if (lockDuration > TimeSpan.Zero)
+            {
+                var expiredBefore = now - lockDuration;
+                await ExecuteNonQuery($@"
+                    UPDATE {_context.Schema}_message_delivery
+                    SET consumer_id = NULL,
+                        lock_id = NULL
+                    WHERE queue_id = (SELECT id FROM {_context.Schema}_queue WHERE name = @queueName AND type = 1)
+                      AND consumer_id IS NOT NULL
+                      AND last_delivered IS NOT NULL
+                      AND last_delivered <= @expiredBefore;
+                ", new { queueName, expiredBefore });
+            }
+
+            var fetchCount = Math.Max(0, messageLimit);
+
+            if (fetchCount == 0)
+                return Array.Empty<SqlTransportMessage>();
+
+            // 동시 처리 제한
+            if (concurrentLimit > 0)
+            {
+                var inFlight = await Execute<int>($@"
+                    SELECT COUNT(1) FROM {_context.Schema}_message_delivery 
+                    WHERE queue_id = (SELECT id FROM {_context.Schema}_queue WHERE name = @queueName AND type = 1) 
+                    AND consumer_id = @consumerId;
+                ", new { queueName, consumerId = _consumerId }) ?? 0;
+
+                fetchCount = Math.Min(fetchCount, Math.Max(0, concurrentLimit - inFlight));
+
+                if (fetchCount == 0)
+                    return Array.Empty<SqlTransportMessage>();
+            }
+
+            var lockId = NewId.NextGuid();
+
+            // SQLite에서 UPDATE와 SELECT를 분리 실행해야 결과가 제대로 반환됨
+            var updateSql = $@"
+                UPDATE {_context.Schema}_message_delivery
                 SET consumer_id = @consumerId,
                     lock_id = @lockId,
                     last_delivered = @now,
                     delivery_count = delivery_count + 1
-                WHERE transport_message_id IN (
-                    SELECT transport_message_id 
-                    FROM {_context.Schema}_message
-                    WHERE queue_id = (SELECT id FROM {_context.Schema}_queue WHERE name = @queueName)
+                WHERE message_delivery_id IN (
+                    SELECT message_delivery_id
+                    FROM {_context.Schema}_message_delivery
+                    WHERE queue_id = (SELECT id FROM {_context.Schema}_queue WHERE name = @queueName AND type = 1)
                       AND consumer_id IS NULL
                       AND (expiration_time IS NULL OR expiration_time > @now)
-                    ORDER BY priority, enqueue_time
+                    ORDER BY priority, enqueue_time, message_delivery_id
                     LIMIT @fetchCount
                 );
-                
-                SELECT * FROM {_context.Schema}_message
-                WHERE lock_id = @lockId;
             ";
 
-            return await Query<SqlTransportMessage>(sql, new
+            await ExecuteNonQuery(updateSql, new
             {
                 queueName,
                 consumerId = _consumerId,
-                lockId = NewId.NextGuid(),
-                now = DateTime.UtcNow,
-                fetchCount = messageLimit
-            }, CancellationToken);
+                lockId,
+                now,
+                fetchCount
+            });
+
+            // Dapper의 MatchNamesWithUnderscores가 snake_case를 PascalCase로 자동 매핑함
+            // SqlTransportMessage 클래스에 맞게 컬럼 선택
+            var selectSql = $@"
+                SELECT 
+                    md.message_delivery_id,
+                    m.transport_message_id,
+                    q.name AS queue_name,
+                    md.priority,
+                    md.enqueue_time,
+                    md.expiration_time,
+                    md.partition_key,
+                    md.routing_key,
+                    md.consumer_id,
+                    md.lock_id,
+                    md.delivery_count,
+                    md.transport_headers,
+                    m.content_type,
+                    m.message_type,
+                    m.body,
+                    m.binary_body,
+                    m.message_id,
+                    m.correlation_id,
+                    m.conversation_id,
+                    m.request_id,
+                    m.initiator_id,
+                    m.source_address,
+                    m.destination_address,
+                    m.response_address,
+                    m.fault_address,
+                    m.sent_time,
+                    m.headers,
+                    m.host
+                FROM {_context.Schema}_message_delivery md
+                INNER JOIN {_context.Schema}_message m ON md.transport_message_id = m.transport_message_id
+                INNER JOIN {_context.Schema}_queue q ON md.queue_id = q.id
+                WHERE md.lock_id = @lockId;
+            ";
+
+            return await Query<SqlTransportMessage>(selectSql, new { lockId }, CancellationToken);
         }
 
+        /// <summary>
+        /// 큐의 마지막 갱신 시간을 현재 시각으로 갱신합니다.
+        /// </summary>
         public override Task TouchQueue(string queueName)
         {
             var sql = $@"
@@ -188,24 +339,9 @@ namespace MassTransit.SqlTransport.Sqlite
             return ExecuteNonQuery(sql, new { queueName, now = DateTime.UtcNow });
         }
 
-        public override async Task<int?> DeadLetterQueue(string queueName, int messageCount)
-        {
-            // SQLite는 DELETE...LIMIT를 지원하지 않으므로 rowid 서브쿼리 사용
-            var sql = $@"
-                DELETE FROM {_context.Schema}_message
-                WHERE rowid IN (
-                    SELECT rowid FROM {_context.Schema}_message
-                    WHERE queue_id = (SELECT id FROM {_context.Schema}_queue WHERE name = @queueName)
-                      AND delivery_count >= max_delivery_count
-                    LIMIT @messageCount
-                );
-                
-                SELECT changes();
-            ";
-
-            return await Execute<int>(sql, new { queueName, messageCount });
-        }
-
+        /// <summary>
+        /// 지정 큐로 메시지를 전송합니다. Message 테이블에 본문을, MessageDelivery 테이블에 배달 정보를 저장합니다.
+        /// </summary>
         public override Task Send<T>(string queueName, SqlMessageSendContext<T> context)
         {
             IEnumerable<KeyValuePair<string, object>> headers = context.Headers.GetAll().ToList();
@@ -215,22 +351,29 @@ namespace MassTransit.SqlTransport.Sqlite
             DateTime? expirationTime = context.TimeToLive.HasValue ? DateTime.UtcNow + context.TimeToLive.Value : null;
             DateTime enqueueTime = context.Delay.HasValue ? DateTime.UtcNow + context.Delay.Value : DateTime.UtcNow;
 
+            // Message 테이블에 본문 저장
             var sql = $@"
-                INSERT INTO {_context.Schema}_message (
-                    transport_message_id, queue_id, priority, enqueue_time, expiration_time,
-                    delivery_count, max_delivery_count, transport_headers, content_type, message_type,
-                    body, message_id, correlation_id, conversation_id, request_id, initiator_id,
+                INSERT OR IGNORE INTO {_context.Schema}_message (
+                    transport_message_id, content_type, message_type, body, binary_body,
+                    message_id, correlation_id, conversation_id, request_id, initiator_id,
                     source_address, destination_address, response_address, fault_address,
-                    sent_time, headers, host, partition_key, routing_key
+                    sent_time, headers, host, scheduling_token_id
                 ) VALUES (
-                    @transportMessageId,
-                    (SELECT id FROM {_context.Schema}_queue WHERE name = @entityName),
-                    @priority, @enqueueTime, @expirationTime,
-                    0, @maxDeliveryCount, '{{}}', @contentType, @messageType,
-                    @body, @messageId, @correlationId, @conversationId, @requestId, @initiatorId,
+                    @transportMessageId, @contentType, @messageType, @body, NULL,
+                    @messageId, @correlationId, @conversationId, @requestId, @initiatorId,
                     @sourceAddress, @destinationAddress, @responseAddress, @faultAddress,
-                    @sentTime, @headers, @host, @partitionKey, @routingKey
+                    @sentTime, @headers, @host, @schedulingTokenId
                 );
+                
+                INSERT INTO {_context.Schema}_message_delivery (
+                    transport_message_id, queue_id, priority, enqueue_time, expiration_time,
+                    partition_key, routing_key, delivery_count, max_delivery_count, transport_headers
+                )
+                SELECT 
+                    @transportMessageId, q.id, @priority, @enqueueTime, @expirationTime,
+                    @partitionKey, @routingKey, 0, q.max_delivery_count, '{{}}'
+                FROM {_context.Schema}_queue q
+                WHERE q.name = @entityName AND q.type = 1;
             ";
 
             if (schedulingTokenId.HasValue && context.Delay.HasValue)
@@ -240,7 +383,7 @@ namespace MassTransit.SqlTransport.Sqlite
                         token_id, queue_id, transport_message_id, delivery_time
                     ) VALUES (
                         @schedulingTokenId,
-                        (SELECT id FROM {_context.Schema}_queue WHERE name = @entityName),
+                        (SELECT id FROM {_context.Schema}_queue WHERE name = @entityName AND type = 1),
                         @transportMessageId, @enqueueTime
                     );
                 ";
@@ -270,37 +413,45 @@ namespace MassTransit.SqlTransport.Sqlite
                 partitionKey = context.PartitionKey,
                 routingKey = context.RoutingKey,
                 enqueueTime,
-                schedulingTokenId,
-                maxDeliveryCount = 10
+                schedulingTokenId
             });
         }
 
+        /// <summary>
+        /// 토픽에 게시된 메시지를 구독 큐들로 복제합니다.
+        /// </summary>
         public override Task Publish<T>(string topicName, SqlMessageSendContext<T> context)
         {
-            // For publish, we need to send to all subscribed queues
-            // This is a simplified implementation - full implementation would query subscriptions
             IEnumerable<KeyValuePair<string, object>> headers = context.Headers.GetAll().ToList();
             var headersAsJson = headers.Any() ? JsonSerializer.Serialize(headers, SystemTextJsonMessageSerializer.Options) : null;
 
             DateTime? expirationTime = context.TimeToLive.HasValue ? DateTime.UtcNow + context.TimeToLive.Value : null;
             DateTime enqueueTime = context.Delay.HasValue ? DateTime.UtcNow + context.Delay.Value : DateTime.UtcNow;
 
+            // Message 테이블에 본문 저장 후, 모든 구독 큐에 MessageDelivery 생성
             var sql = $@"
-                INSERT INTO {_context.Schema}_message (
-                    transport_message_id, queue_id, priority, enqueue_time, expiration_time,
-                    delivery_count, max_delivery_count, transport_headers, content_type, message_type,
-                    body, message_id, correlation_id, conversation_id, request_id, initiator_id,
+                INSERT OR IGNORE INTO {_context.Schema}_message (
+                    transport_message_id, content_type, message_type, body, binary_body,
+                    message_id, correlation_id, conversation_id, request_id, initiator_id,
                     source_address, destination_address, response_address, fault_address,
-                    sent_time, headers, host, partition_key, routing_key
+                    sent_time, headers, host, scheduling_token_id
+                ) VALUES (
+                    @transportMessageId, @contentType, @messageType, @body, NULL,
+                    @messageId, @correlationId, @conversationId, @requestId, @initiatorId,
+                    @sourceAddress, @destinationAddress, @responseAddress, @faultAddress,
+                    @sentTime, @headers, @host, NULL
+                );
+                
+                INSERT INTO {_context.Schema}_message_delivery (
+                    transport_message_id, queue_id, priority, enqueue_time, expiration_time,
+                    partition_key, routing_key, delivery_count, max_delivery_count, transport_headers
                 )
                 SELECT 
                     @transportMessageId, qs.destination_queue_id, @priority, @enqueueTime, @expirationTime,
-                    0, @maxDeliveryCount, '{{}}', @contentType, @messageType,
-                    @body, @messageId, @correlationId, @conversationId, @requestId, @initiatorId,
-                    @sourceAddress, @destinationAddress, @responseAddress, @faultAddress,
-                    @sentTime, @headers, @host, @partitionKey, @routingKey
+                    @partitionKey, @routingKey, 0, q.max_delivery_count, '{{}}'
                 FROM {_context.Schema}_queue_subscription qs
                 INNER JOIN {_context.Schema}_topic t ON qs.source_topic_id = t.id
+                INNER JOIN {_context.Schema}_queue q ON q.id = qs.destination_queue_id
                 WHERE t.name = @entityName;
             ";
 
@@ -327,62 +478,62 @@ namespace MassTransit.SqlTransport.Sqlite
                 host = HostInfoCache.HostInfoJson,
                 partitionKey = context.PartitionKey,
                 routingKey = context.RoutingKey,
-                enqueueTime,
-                maxDeliveryCount = 10
+                enqueueTime
             });
         }
 
+        /// <summary>
+        /// 잠금이 부여된 메시지를 삭제하고 성공 여부를 반환합니다.
+        /// </summary>
         public override async Task<bool> DeleteMessage(Guid lockId, long messageDeliveryId)
         {
             var sql = $@"
-                DELETE FROM {_context.Schema}_message 
-                WHERE transport_message_id = @messageDeliveryId AND lock_id = @lockId;
-                
-                SELECT CHANGES();
+                DELETE FROM {_context.Schema}_message_delivery 
+                WHERE message_delivery_id = @messageDeliveryId AND lock_id = @lockId;
+                SELECT changes();
             ";
 
-            var result = await ExecuteScalar(sql, new
-            {
-                messageDeliveryId,
-                lockId,
-            }, 0L);
+            var result = await Execute<long>(sql, new { messageDeliveryId, lockId });
 
-            return result > 0;
+            return (result ?? 0) > 0;
         }
 
+        /// <summary>
+        /// 예약 메시지 및 본문 메시지를 함께 삭제합니다.
+        /// </summary>
         public override async Task<bool> DeleteScheduledMessage(Guid tokenId, CancellationToken cancellationToken)
         {
+            // CASCADE 삭제로 scheduled_message → message 순서로 삭제됨
             var sql = $@"
                 DELETE FROM {_context.Schema}_message
                 WHERE transport_message_id IN (
                     SELECT transport_message_id FROM {_context.Schema}_scheduled_message WHERE token_id = @tokenId
                 );
-                
-                DELETE FROM {_context.Schema}_scheduled_message WHERE token_id = @tokenId;
-                
-                SELECT CHANGES();
+                SELECT changes();
             ";
 
-            var result = await ExecuteScalar(sql, new { tokenId }, 0L);
+            var result = await Execute<long>(sql, new { tokenId });
 
-            return result > 0;
+            return (result ?? 0) > 0;
         }
 
+        /// <summary>
+        /// 메시지를 다른 큐로 이동시키며 헤더를 갱신합니다.
+        /// </summary>
         public override async Task<bool> MoveMessage(Guid lockId, long messageDeliveryId, string queueName, SqlQueueType queueType, SendHeaders sendHeaders)
         {
             IEnumerable<KeyValuePair<string, object>> headers = sendHeaders.GetAll().ToList();
             var headersAsJson = headers.Any() ? JsonSerializer.Serialize(headers, SystemTextJsonMessageSerializer.Options) : null;
 
             var sql = $@"
-                UPDATE {_context.Schema}_message
-                SET queue_id = (SELECT id FROM {_context.Schema}_queue WHERE name = @queueName),
-                    headers = @headers,
+                UPDATE {_context.Schema}_message_delivery
+                SET queue_id = (SELECT id FROM {_context.Schema}_queue WHERE name = @queueName AND type = @queueType),
+                    transport_headers = COALESCE(@headers, transport_headers),
                     consumer_id = NULL,
                     lock_id = NULL,
                     delivery_count = 0
-                WHERE transport_message_id = @messageDeliveryId AND lock_id = @lockId;
-                
-                SELECT CHANGES();
+                WHERE message_delivery_id = @messageDeliveryId AND lock_id = @lockId;
+                SELECT changes();
             ";
 
             var result = await ExecuteScalar(sql, new
@@ -390,20 +541,23 @@ namespace MassTransit.SqlTransport.Sqlite
                 messageDeliveryId,
                 lockId,
                 queueName,
+                queueType = (int)queueType,
                 headers = headersAsJson
             }, 0L);
 
             return result > 0;
         }
 
+        /// <summary>
+        /// 메시지 잠금의 만료 시각을 연장합니다.
+        /// </summary>
         public override async Task<bool> RenewLock(Guid lockId, long messageDeliveryId, TimeSpan duration)
         {
             var sql = $@"
-                UPDATE {_context.Schema}_message
+                UPDATE {_context.Schema}_message_delivery
                 SET last_delivered = @now
-                WHERE transport_message_id = @messageDeliveryId AND lock_id = @lockId;
-                
-                SELECT CHANGES();
+                WHERE message_delivery_id = @messageDeliveryId AND lock_id = @lockId;
+                SELECT changes();
             ";
 
             var result = await ExecuteScalar(sql, new
@@ -416,20 +570,22 @@ namespace MassTransit.SqlTransport.Sqlite
             return result > 0;
         }
 
+        /// <summary>
+        /// 메시지 잠금을 해제하고 필요 시 재배치까지 수행합니다.
+        /// </summary>
         public override async Task<bool> Unlock(Guid lockId, long messageDeliveryId, TimeSpan delay, SendHeaders sendHeaders)
         {
             IEnumerable<KeyValuePair<string, object>> headers = sendHeaders.GetAll().ToList();
             var headersAsJson = headers.Any() ? JsonSerializer.Serialize(headers, SystemTextJsonMessageSerializer.Options) : null;
 
             var sql = $@"
-                UPDATE {_context.Schema}_message
+                UPDATE {_context.Schema}_message_delivery
                 SET consumer_id = NULL,
                     lock_id = NULL,
                     enqueue_time = @enqueueTime,
-                    headers = @headers
-                WHERE transport_message_id = @messageDeliveryId AND lock_id = @lockId;
-                
-                SELECT CHANGES();
+                    transport_headers = COALESCE(@headers, transport_headers)
+                WHERE message_delivery_id = @messageDeliveryId AND lock_id = @lockId;
+                SELECT changes();
             ";
 
             var result = await ExecuteScalar(sql, new
@@ -443,6 +599,9 @@ namespace MassTransit.SqlTransport.Sqlite
             return result > 0;
         }
 
+        /// <summary>
+        /// SQL을 실행하고 첫 행을 구조체로 반환합니다.
+        /// </summary>
         protected async Task<T?> Execute<T>(string sql, object? parameters = null)
             where T : struct
         {
@@ -452,6 +611,9 @@ namespace MassTransit.SqlTransport.Sqlite
             }, CancellationToken);
         }
 
+        /// <summary>
+        /// SQL을 실행하고 결과가 없으면 기본값을 반환하는 스칼라 도우미입니다.
+        /// </summary>
         protected async Task<T> ExecuteScalar<T>(string sql, object? parameters, T defaultValue)
             where T : struct
         {
@@ -459,6 +621,9 @@ namespace MassTransit.SqlTransport.Sqlite
             return result ?? defaultValue;
         }
 
+        /// <summary>
+        /// SQL을 실행하고 결과 시퀀스를 반환합니다.
+        /// </summary>
         protected async Task<IEnumerable<T>> Query<T>(string sql, object? parameters, CancellationToken cancellationToken)
         {
             return await _context.Query(async (connection, transaction) =>
@@ -467,11 +632,30 @@ namespace MassTransit.SqlTransport.Sqlite
             }, cancellationToken);
         }
 
+        /// <summary>
+        /// 결과를 반환하지 않는 SQL을 실행합니다.
+        /// </summary>
         protected async Task ExecuteNonQuery(string sql, object? parameters = null)
         {
             await _context.Query(async (connection, transaction) =>
             {
-                await connection.ExecuteAsync(sql, parameters, transaction);
+                try
+                {
+                    await connection.ExecuteAsync(sql, parameters, transaction);
+                }
+                catch (SqliteException ex) when (ex.SqliteErrorCode == 19)
+                {
+                    throw new SqlTopologyException("A database constraint was violated during SQL execution", ex);
+                }
+                catch (SqlTopologyException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    throw new SqlTopologyException("An error occurred during SQL execution", ex);
+                }
+
                 return 0;
             }, CancellationToken);
         }

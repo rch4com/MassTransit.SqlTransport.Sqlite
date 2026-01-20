@@ -27,6 +27,175 @@ public class SqliteDbConnectionContext :
     static SqliteDbConnectionContext()
     {
         DefaultTypeMap.MatchNamesWithUnderscores = true;
+        
+        // SQLite TEXT를 Guid로 변환하기 위한 TypeHandler 등록
+        SqlMapper.AddTypeHandler(new GuidTypeHandler());
+        SqlMapper.AddTypeHandler(new NullableGuidTypeHandler());
+        
+        // SQLite TEXT를 DateTimeOffset으로 변환하기 위한 TypeHandler 등록
+        SqlMapper.AddTypeHandler(new DateTimeOffsetTypeHandler());
+        SqlMapper.AddTypeHandler(new NullableDateTimeOffsetTypeHandler());
+        
+        // SQLite TEXT를 Uri로 변환하기 위한 TypeHandler 등록
+        SqlMapper.AddTypeHandler(new UriTypeHandler());
+    }
+    
+    /// <summary>
+    /// SQLite TEXT 값을 Guid로 변환하는 Dapper TypeHandler
+    /// </summary>
+    class GuidTypeHandler : SqlMapper.TypeHandler<Guid>
+    {
+        public override void SetValue(IDbDataParameter parameter, Guid value)
+        {
+            parameter.Value = value.ToString();
+        }
+
+        public override Guid Parse(object value)
+        {
+            if (value == null || value == DBNull.Value)
+                return Guid.Empty;
+            
+            if (value is Guid guid)
+                return guid;
+            
+            if (value is string str && Guid.TryParse(str, out var parsed))
+                return parsed;
+            
+            if (value is byte[] bytes && bytes.Length == 16)
+                return new Guid(bytes);
+            
+            return Guid.Empty;
+        }
+    }
+    
+    /// <summary>
+    /// SQLite TEXT 값을 Guid?로 변환하는 Dapper TypeHandler
+    /// </summary>
+    class NullableGuidTypeHandler : SqlMapper.TypeHandler<Guid?>
+    {
+        public override void SetValue(IDbDataParameter parameter, Guid? value)
+        {
+            parameter.Value = value?.ToString() ?? (object)DBNull.Value;
+        }
+
+        public override Guid? Parse(object value)
+        {
+            if (value == null || value == DBNull.Value)
+                return null;
+            
+            if (value is Guid guid)
+                return guid;
+            
+            if (value is string str)
+            {
+                if (string.IsNullOrEmpty(str))
+                    return null;
+                if (Guid.TryParse(str, out var parsed))
+                    return parsed;
+            }
+            
+            if (value is byte[] bytes && bytes.Length == 16)
+                return new Guid(bytes);
+            
+            return null;
+        }
+    }
+    
+    /// <summary>
+    /// SQLite TEXT 값을 DateTimeOffset으로 변환하는 Dapper TypeHandler
+    /// </summary>
+    class DateTimeOffsetTypeHandler : SqlMapper.TypeHandler<DateTimeOffset>
+    {
+        public override void SetValue(IDbDataParameter parameter, DateTimeOffset value)
+        {
+            parameter.Value = value.ToString("O"); // ISO 8601 format
+        }
+
+        public override DateTimeOffset Parse(object value)
+        {
+            if (value == null || value == DBNull.Value)
+                return DateTimeOffset.MinValue;
+            
+            if (value is DateTimeOffset dto)
+                return dto;
+            
+            if (value is DateTime dt)
+                return new DateTimeOffset(dt, TimeSpan.Zero);
+            
+            if (value is string str && DateTimeOffset.TryParse(str, out var parsed))
+                return parsed;
+            
+            return DateTimeOffset.MinValue;
+        }
+    }
+    
+    /// <summary>
+    /// SQLite TEXT 값을 DateTimeOffset?로 변환하는 Dapper TypeHandler
+    /// </summary>
+    class NullableDateTimeOffsetTypeHandler : SqlMapper.TypeHandler<DateTimeOffset?>
+    {
+        public override void SetValue(IDbDataParameter parameter, DateTimeOffset? value)
+        {
+            parameter.Value = value?.ToString("O") ?? (object)DBNull.Value;
+        }
+
+        public override DateTimeOffset? Parse(object value)
+        {
+            if (value == null || value == DBNull.Value)
+                return null;
+            
+            if (value is DateTimeOffset dto)
+                return dto;
+            
+            if (value is DateTime dt)
+                return new DateTimeOffset(dt, TimeSpan.Zero);
+            
+            if (value is string str)
+            {
+                if (string.IsNullOrEmpty(str))
+                    return null;
+                if (DateTimeOffset.TryParse(str, out var parsed))
+                    return parsed;
+            }
+            
+            return null;
+        }
+    }
+    
+    /// <summary>
+    /// SQLite TEXT 값을 Uri로 변환하는 Dapper TypeHandler
+    /// </summary>
+    class UriTypeHandler : SqlMapper.TypeHandler<Uri?>
+    {
+        public override void SetValue(IDbDataParameter parameter, Uri? value)
+        {
+            parameter.Value = value?.ToString() ?? (object)DBNull.Value;
+        }
+
+        public override Uri? Parse(object value)
+        {
+            if (value == null || value == DBNull.Value)
+                return null;
+            
+            if (value is Uri uri)
+                return uri;
+            
+            if (value is string str)
+            {
+                if (string.IsNullOrWhiteSpace(str))
+                    return null;
+                try
+                {
+                    return new Uri(str);
+                }
+                catch (FormatException)
+                {
+                    return null;
+                }
+            }
+            
+            return null;
+        }
     }
 
     public SqliteDbConnectionContext(ISqlHostConfiguration hostConfiguration, ITransportSupervisor<ConnectionContext> supervisor)

@@ -6,6 +6,7 @@ using Xunit;
 
 namespace MassTransit.SqlTransport.Sqlite.Tests
 {
+    [Collection("SqliteIntegration")]
     public class SqliteMessageStoreTests : IAsyncLifetime
     {
         private SqliteMessageStore _store = null!;
