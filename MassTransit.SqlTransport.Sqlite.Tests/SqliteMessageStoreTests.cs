@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using MassTransit.SqlTransport.Sqlite;
+using MassTransit;
 using Xunit;
 
 namespace MassTransit.SqlTransport.Sqlite.Tests
@@ -12,7 +13,7 @@ namespace MassTransit.SqlTransport.Sqlite.Tests
 
         public async Task InitializeAsync()
         {
-            var options = new SqliteTransportOptions { ConnectionString = ConnectionString };
+            var options = new SqlTransportOptions { ConnectionString = ConnectionString };
             _store = new SqliteMessageStore(options);
             await _store.InitializeAsync();
         }

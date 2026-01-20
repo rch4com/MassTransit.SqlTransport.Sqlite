@@ -68,9 +68,9 @@ public class SqliteDbConnectionContext :
 
     public Task<T> Query<T>(Func<IDbConnection, IDbTransaction, Task<T>> callback, CancellationToken cancellationToken)
     {
-        return _executor.Run(() =>
+        return _executor.Run(async () =>
         {
-            return _retryPolicy.Retry(async () =>
+            return await _retryPolicy.Retry(async () =>
             {
                 await using var connection = await CreateConnection(cancellationToken).ConfigureAwait(false);
 
@@ -81,16 +81,28 @@ public class SqliteDbConnectionContext :
                 using var transaction = connection.Connection.BeginTransaction(_hostSettings.IsolationLevel);
             #endif
 
-                var result = await callback(connection.Connection, transaction).ConfigureAwait(false);
+                try
+                {
+                    var result = await callback(connection.Connection, transaction).ConfigureAwait(false);
 
-            #if NET6_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
-                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-            #else
-                transaction.Commit();
-            #endif
+                #if NET6_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+                    await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                #else
+                    transaction.Commit();
+                #endif
 
-                return result;
-            }, false, cancellationToken);
+                    return result;
+                }
+                catch (Exception)
+                {
+                #if NET6_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
+                    await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                #else
+                    transaction.Rollback();
+                #endif
+                    throw;
+                }
+            }, false, cancellationToken).ConfigureAwait(false);
         }, cancellationToken);
     }
 

@@ -190,13 +190,17 @@ namespace MassTransit.SqlTransport.Sqlite
 
         public override async Task<int?> DeadLetterQueue(string queueName, int messageCount)
         {
+            // SQLite는 DELETE...LIMIT를 지원하지 않으므로 rowid 서브쿼리 사용
             var sql = $@"
                 DELETE FROM {_context.Schema}_message
-                WHERE queue_id = (SELECT id FROM {_context.Schema}_queue WHERE name = @queueName)
-                  AND delivery_count >= max_delivery_count
-                LIMIT @messageCount;
+                WHERE rowid IN (
+                    SELECT rowid FROM {_context.Schema}_message
+                    WHERE queue_id = (SELECT id FROM {_context.Schema}_queue WHERE name = @queueName)
+                      AND delivery_count >= max_delivery_count
+                    LIMIT @messageCount
+                );
                 
-                SELECT CHANGES();
+                SELECT changes();
             ";
 
             return await Execute<int>(sql, new { queueName, messageCount });

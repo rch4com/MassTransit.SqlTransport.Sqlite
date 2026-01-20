@@ -20,11 +20,13 @@ namespace MassTransit.SqlTransport.Sqlite
         }
 
         public SqliteSqlHostSettings(string connectionString)
+            : base(new Uri("db://localhost"))
         {
             ConnectionString = connectionString;
         }
 
         public SqliteSqlHostSettings(SqlTransportOptions options)
+            : base(new Uri("db://localhost"))
         {
             var builder = SqliteSqlTransportConnection.CreateBuilder(options);
 
