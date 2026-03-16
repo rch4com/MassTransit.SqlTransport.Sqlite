@@ -152,7 +152,8 @@ The SQLite transport automatically creates the following tables:
 
 - **WAL Mode**: Improved concurrency (concurrent reads and writes)
 - **Shared Cache**: Better performance with multiple connections
-- **Retry Policy**: Automatic retry for SQLite busy/locked errors
+- **Intelligent Retry Policy**: Automatically handles `database is locked` (SQLITE_BUSY) errors with an incremental backoff strategy (`50ms`, `100ms`, `200ms`, `500ms`, `1000ms`). This significantly improves stability in multi-instance scenarios.
+- **Enterprise Logging**: Integrated with MassTransit's `LogContext`, allowing seamless log collection through standard providers (Serilog, NLog, etc.), replacing internal console outputs.
 - **Indexing**: Optimized with priority and partition key indexes
 
 ## 📝 Examples

@@ -9,6 +9,9 @@
 ### 1. 📚 [MassTransit.SqlTransport.Sqlite](./MassTransit.SqlTransport.Sqlite)
 - **핵심 라이브러리**입니다.
 - SQLite(`Microsoft.Data.Sqlite`)와 Dapper를 사용하여 메시지를 로컬 파일 데이터베이스에 영속화하는 기능을 제공합니다.
+- **주요 개선 사항**:
+    - **지능형 재시도 정책**: SQLite의 `database is locked` 에러 발생 시, 점진적 대기 시간(`50ms~1000ms`)을 적용한 재시도 로직을 통해 다중 인스턴스 환경에서의 안정성을 극대화했습니다.
+    - **표준 로깅 통합**: 내부 `Console` 출력을 제거하고 MassTransit의 `LogContext`와 통합하여 Serilog, NLog 등 표준 로거를 통한 체계적인 로깅을 지원합니다.
 - MassTransit의 InMemory 전송과 함께 사용되어 메시지의 안정적인 저장과 Outbox 패턴 구현을 돕습니다.
 
 ### 2. 🚀 [MassTransit.SqlTransport.Sqlite.Sample](./MassTransit.SqlTransport.Sqlite.Sample)

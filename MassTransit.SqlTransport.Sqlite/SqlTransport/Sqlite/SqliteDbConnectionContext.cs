@@ -9,6 +9,7 @@ using Dapper;
 using Logging;
 using MassTransit.Middleware;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 using RetryPolicies;
 using Transports;
 using Util;
@@ -206,7 +207,7 @@ public class SqliteDbConnectionContext :
         _hostSettings = hostConfiguration.Settings as SqliteSqlHostSettings
             ?? throw new ConfigurationException("The host settings were not of the expected type");
 
-        _retryPolicy = Retry.CreatePolicy(x => x.Immediate(10).Handle<SqliteException>(ex => IsTransient(ex)));
+        _retryPolicy = Retry.CreatePolicy(x => x.Intervals(50, 100, 200, 500, 1000).Handle<SqliteException>(ex => IsTransient(ex)));
 
         Topology = hostConfiguration.Topology;
 
@@ -223,7 +224,7 @@ public class SqliteDbConnectionContext :
 
     public Uri HostAddress => _hostConfiguration.HostAddress;
 
-    public string? Schema => _hostSettings.Schema;
+    public string? Schema => _hostSettings.Schema ?? "transport";
 
     public ClientContext CreateClientContext(CancellationToken cancellationToken)
     {
@@ -262,8 +263,9 @@ public class SqliteDbConnectionContext :
 
                     return result;
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
+                    LogContext.Error?.Log(ex, "[SqliteDbConnectionContext] Query failed: {Message}", ex.Message);
                 #if NET6_0_OR_GREATER || NETSTANDARD2_1_OR_GREATER
                     await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
                 #else
@@ -277,18 +279,13 @@ public class SqliteDbConnectionContext :
 
     public Task DelayUntilMessageReady(long queueId, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        async Task WaitAsync()
-        {
-            var delayTask = Task.Delay(timeout, cancellationToken);
-            await Task.WhenAny(delayTask).ConfigureAwait(false);
-        }
-
-        return WaitAsync();
+        return Task.Delay(timeout, cancellationToken);
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         TransportLogMessages.DisconnectedHost(_hostConfiguration.HostAddress.ToString());
+        return ValueTask.CompletedTask;
     }
 
     public async Task<ISqliteSqlTransportConnection> CreateConnection(CancellationToken cancellationToken)

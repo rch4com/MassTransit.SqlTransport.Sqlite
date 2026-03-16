@@ -503,11 +503,16 @@ namespace MassTransit.SqlTransport.Sqlite
         /// </summary>
         public override async Task<bool> DeleteScheduledMessage(Guid tokenId, CancellationToken cancellationToken)
         {
-            // CASCADE 삭제로 scheduled_message → message 순서로 삭제됨
+            // scheduled_message를 먼저 삭제한 뒤 고아 message 정리
             var sql = $@"
+                DELETE FROM {_context.Schema}_scheduled_message
+                WHERE token_id = @tokenId;
                 DELETE FROM {_context.Schema}_message
-                WHERE transport_message_id IN (
-                    SELECT transport_message_id FROM {_context.Schema}_scheduled_message WHERE token_id = @tokenId
+                WHERE transport_message_id NOT IN (
+                    SELECT transport_message_id FROM {_context.Schema}_message_delivery
+                )
+                AND transport_message_id NOT IN (
+                    SELECT transport_message_id FROM {_context.Schema}_scheduled_message
                 );
                 SELECT changes();
             ";

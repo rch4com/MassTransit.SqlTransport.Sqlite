@@ -115,37 +115,49 @@ class Program
 {
     static async Task Main(string[] args)
     {
-        Console.OutputEncoding = System.Text.Encoding.UTF8;
-        
-        var host = Host.CreateDefaultBuilder(args)
-            .ConfigureLogging(logging =>
-            {
-                logging.ClearProviders();
-                logging.AddConsole();
-                logging.SetMinimumLevel(LogLevel.Information);
-            })
-            .ConfigureServices((context, services) =>
-            {
-                // SQLite 트랜스포트로 MassTransit 구성
-                services.AddMassTransit(x =>
+        try 
+        {
+            Console.OutputEncoding = System.Text.Encoding.UTF8;
+            
+            var host = Host.CreateDefaultBuilder(args)
+                .ConfigureLogging(logging =>
                 {
-                    x.AddConsumer<OrderSubmittedConsumer>();
-                    x.AddConsumer<OrderProcessedConsumer>();
-                    
-                    x.UsingSqlite("Data Source=sample_messages.db", (context, cfg) =>
+                    logging.ClearProviders();
+                    logging.AddConsole();
+                    logging.SetMinimumLevel(LogLevel.Information);
+                })
+                .ConfigureServices((context, services) =>
+                {
+                    // SQLite 트랜스포트로 MassTransit 구성
+                    services.AddMassTransit(x =>
                     {
-                        cfg.ConfigureEndpoints(context);
+                        x.AddConsumer<OrderSubmittedConsumer>();
+                        x.AddConsumer<OrderProcessedConsumer>();
+                        
+                        x.UsingSqlite("Data Source=sample_messages.db", (context, cfg) =>
+                        {
+                            cfg.ConfigureEndpoints(context);
+                        });
                     });
-                });
-                
-                // 데이터베이스 자동 초기화
-                services.AddSqliteMigrationHostedService(create: true, delete: false);
-                
-                // 백그라운드 서비스 추가
-                services.AddHostedService<OrderSubmitterService>();
-            })
-            .Build();
+                    
+                    // 데이터베이스 자동 초기화
+                    services.AddSqliteMigrationHostedService(create: true, delete: false);
+                    
+                    // 백그라운드 서비스 추가
+                    services.AddHostedService<OrderSubmitterService>();
+                })
+                .Build();
 
-        await host.RunAsync();
+            await host.RunAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // 정상 종료 (Ctrl+C)
+        }
+        catch (Exception ex)
+        {
+            await System.IO.File.WriteAllTextAsync("error_log.txt", ex.ToString());
+            Console.WriteLine(ex);
+        }
     }
 }
